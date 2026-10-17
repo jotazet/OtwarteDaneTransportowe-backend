@@ -8,6 +8,7 @@ import hashlib
 import ipaddress
 import logging
 import time
+from collections.abc import Callable
 
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
@@ -282,12 +283,17 @@ class PlannerPublicView(APIView):
         return {}
 
     def otp_query(
-        self, document: str, variables: dict, timeout: int, partial: bool = False
+        self,
+        document: str,
+        variables: dict,
+        timeout: int,
+        partial: bool | Callable[[list], bool] = False,
     ) -> dict:
         """Run a GraphQL document on OTP; engine failures become planner errors.
 
         ``partial``: if OTP fails on parts of the answer but resolves every top-level
-        field, return the answer with those parts null instead of failing.
+        field, return the answer with those parts null instead of failing. A function
+        of the failed fields' paths accepts only the failures it returns True for.
         """
         try:
             return otp_runtime.query(document, variables, timeout=timeout)
@@ -299,7 +305,12 @@ class PlannerPublicView(APIView):
             fields = self.otp_input_errors(exc.messages)
             if fields:
                 raise exceptions.ValidationError(fields) from None
-            if partial and exc.data and None not in exc.data.values():
+            if (
+                partial
+                and exc.data
+                and None not in exc.data.values()
+                and (partial is True or partial(exc.paths))
+            ):
                 logger.warning('OTP answered a planner query in part: %s', exc)
                 return exc.data
             logger.warning('OTP failed a planner query', exc_info=True)

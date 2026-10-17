@@ -2,6 +2,12 @@
 
 Breaking and notable changes to the API contract, newest first. Every change that a client must react to gets an entry here in the same pull request.
 
+## 2026-10-17: planned trips with stops on Warsaw metro M1
+
+Not breaking. `GET /api/planner/v1/plan/?stops=true` answered `503 planner.unavailable` (`reason` `engine`) whenever an itinerary used Warsaw metro M1, because the routing engine could not list the stops of that leg. Such a leg now has `legs[].stops` `null`, and the rest of the itineraries is returned as usual. Clients must already accept `null` there (it is `null` with `stops=false`). See [plan/](planner.md#get-apiplannerv1plan).
+
+---
+
 ## 2026-10-17: times at the stops of a planned leg
 
 Not breaking. With `stops=true`, every stop in `legs[].stops` of `GET /api/planner/v1/plan/` now has `arrival` and `departure` (`scheduled`, `estimated`, `delay_s`, as in `trip/`), so a trip's details can show when the vehicle calls at the stops along the way, not only at boarding and alighting. `scheduled` is `null` at the stops of flexible (GTFS-Flex) trips. See [plan/](planner.md#get-apiplannerv1plan).

@@ -322,9 +322,20 @@ class PlanView(PlannerPublicView):
         summary='Plan a trip',
     )
     def get(self, request):
+        variables = planning.plan_variables(self.validated(PlanQuerySerializer))
         data = self.otp_query(
             planning.PLAN_DOCUMENT,
-            planning.plan_variables(self.validated(PlanQuerySerializer)),
+            variables,
             timeout=PLAN_TIMEOUT_SECONDS,
+            partial=planning.only_stop_calls_failed,
         )
+        if planning.lost_legs(data):
+            # Whole legs went missing with their stop calls: ask again without
+            # stops and keep the stop calls of the legs that had them.
+            complete = self.otp_query(
+                planning.PLAN_DOCUMENT,
+                {**variables, 'withStops': False},
+                timeout=PLAN_TIMEOUT_SECONDS,
+            )
+            data = planning.add_stop_calls(complete, data)
         return Response(PlanResponseSerializer(planning.plan_response(data)).data)

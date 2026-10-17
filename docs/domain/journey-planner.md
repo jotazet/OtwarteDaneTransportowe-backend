@@ -37,6 +37,7 @@ Error codes stored per feed: `planner.feed_not_published`, `planner.feed_source_
 
 ## Trip planning
 
+- **Legs without stop calls.** OTP 2.10 fails `Leg.stopCalls` for Warsaw metro M1 legs with `Cannot find times for Trip{warszawa:M1:…} on service date …`, even when only `stopLocation` is selected (production, 2026-10-17). `stopCalls` is non-null in OTP's schema (`[StopCall!]!`), so GraphQL nulls the whole leg; `plan/` then asks again without stops and gives that leg `stops: null`. Unverified: M1 may be a frequency-based trip (`frequencies.txt`) whose times OTP keeps outside the timetable that `stopCalls` reads.
 - **Times are instants.** `plan/` takes `time` only with a UTC offset and answers in UTC. On 2026-10-25 the hour 02:00–03:00 happens twice in Poland, so a local time without an offset could mean two moments.
 - **Service day.** GTFS stop times count from "noon minus 12 hours" of the service day, which is midnight except on the nights the clocks change ([GTFS reference, field types: Time](https://gtfs.org/documentation/schedule/reference/#field-types)). OTP gives departures as that service day plus seconds, and the API adds them into UTC instants, so a 02:30 departure on 2026-10-25 lands on the right one of the two 02:30s. The service date is read at the day's noon, which is on the right date even when its start is not.
 - **Service date.** A leg's `service_date` is its GTFS service day, which for trips after midnight (stop times past `24:00:00`) is the previous calendar day. Together with `trip_id` it identifies the run.

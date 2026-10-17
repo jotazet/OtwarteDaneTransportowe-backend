@@ -206,6 +206,39 @@ def input_errors(messages: list[str]) -> dict:
     }
 
 
+def only_stop_calls_failed(paths: list) -> bool:
+    """True if OTP failed only on legs' stop calls.
+
+    OTP 2.10 cannot find the stop calls of some legs (Warsaw metro M1:
+    "Cannot find times for Trip{...}"). Leg.stopCalls is non-null in its schema,
+    so such a leg comes back null and the itinerary has a hole in its legs.
+    """
+    return all(path and path[-1] == 'stopCalls' and 'legs' in path for path in paths)
+
+
+def lost_legs(data: dict) -> bool:
+    """True if an itinerary lost a leg to an engine error (see only_stop_calls_failed)."""
+    return any(None in edge['node']['legs'] for edge in data['planConnection'].get('edges') or [])
+
+
+def add_stop_calls(data: dict, with_stops: dict) -> dict:
+    """``data``, asked without stops, with the stop calls of the same legs in ``with_stops``.
+
+    The two answers come from two queries; a leg gets stop calls only if the
+    other answer has the same leg (same trip and times) at the same place.
+    Legs without one keep ``stopCalls`` null.
+    """
+    other = [edge['node']['legs'] for edge in with_stops['planConnection'].get('edges') or []]
+    for index, edge in enumerate(data['planConnection'].get('edges') or []):
+        other_legs = other[index] if index < len(other) else []
+        for leg, other_leg in zip(edge['node']['legs'], other_legs, strict=False):
+            if other_leg and all(
+                leg.get(key) == other_leg.get(key) for key in ('mode', 'trip', 'start', 'end')
+            ):
+                leg['stopCalls'] = other_leg['stopCalls']
+    return data
+
+
 # ---------------------------------------------------------------------------
 # Response
 # ---------------------------------------------------------------------------

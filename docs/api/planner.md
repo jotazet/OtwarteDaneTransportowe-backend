@@ -218,6 +218,8 @@ An unknown `from` or `to` stop is not a parameter error: the answer is `200` wit
 
 There are no turn-by-turn walking directions: the engine names unnamed paths in English, and the API returns no prose.
 
+With `stops=true`, a transit leg whose stops the routing engine cannot list has `stops: null` and the rest of the answer is unaffected. On 2026-10-17 this was every Warsaw metro M1 leg. The planner then asks the engine a second time without stops, so such answers take longer. A leg that changed between the two answers (a new realtime estimate) also gets `stops: null`. Show such a leg without its stops.
+
 ### Routing errors
 
 | Code | Meaning |

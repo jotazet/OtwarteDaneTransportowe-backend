@@ -292,6 +292,73 @@ def test_flexible_stop_has_no_scheduled_time(otp):
     assert (stop['stop_id'], stop['arrival'], stop['departure']) == ('krk:2047482', empty, empty)
 
 
+def _lost_tram_leg(path=('planConnection', 'edges', 0, 'node', 'legs', 1, 'stopCalls')):
+    """OTP 2.10's answer when it cannot find the tram leg's stop calls: the leg is null."""
+    data = copy.deepcopy(OTP_ANSWER)
+    data['planConnection']['edges'][0]['node']['legs'][1] = None
+    message = (
+        'Exception while fetching data (/planConnection/edges[0]/node/legs[1]/stopCalls)'
+        ' : Cannot find times for Trip{krk:70 70} on service date 2026-10-17'
+    )
+    return otp_runtime.OtpQueryError([message], data, [list(path)])
+
+
+def _answer(answers, variables):
+    """The next of ``answers``; records the query's withStops in its place."""
+    answer = answers.pop(0)
+    answers.append(['withStops', variables['withStops']])
+    if isinstance(answer, Exception):
+        raise answer
+    return answer
+
+
+def _without_stops():
+    data = copy.deepcopy(OTP_ANSWER)
+    for leg in data['planConnection']['edges'][0]['node']['legs']:
+        del leg['stopCalls']
+    return data
+
+
+def test_leg_whose_stops_otp_cannot_find_has_null_stops(otp, monkeypatch):
+    answers = [_lost_tram_leg(), _without_stops()]
+    monkeypatch.setattr(
+        otp_runtime, 'query', lambda document, variables, timeout: _answer(answers, variables)
+    )
+
+    response = get({'from': '50.06,19.93', 'to': '50.07,20.03', 'stops': 'true'})
+
+    assert response.status_code == 200
+    assert answers == [['withStops', True], ['withStops', False]]
+    walk, tram, last_walk = response.json()['itineraries'][0]['legs']
+    assert (tram['mode'], tram['trip_id'], tram['stops']) == ('tram', 'krk:53620411_256159', None)
+    assert walk['stops'] is not None
+    assert last_walk['stops'] is not None
+
+
+def test_leg_that_changed_between_the_queries_has_null_stops(otp, monkeypatch):
+    changed = _without_stops()
+    # The first walk ends a minute later in the second answer (a new realtime estimate).
+    walk_end = changed['planConnection']['edges'][0]['node']['legs'][0]['end']
+    walk_end['estimated'] = {'time': '2026-10-14T08:16:00+02:00', 'delay': 'PT1M'}
+    answers = [_lost_tram_leg(), changed]
+    monkeypatch.setattr(
+        otp_runtime, 'query', lambda document, variables, timeout: _answer(answers, variables)
+    )
+
+    body = get({'from': '50.06,19.93', 'to': '50.07,20.03', 'stops': 'true'}).json()
+
+    assert [leg['stops'] is None for leg in body['itineraries'][0]['legs']] == [True, True, False]
+
+
+def test_engine_error_outside_stop_calls_is_still_a_503(otp):
+    otp.error = _lost_tram_leg(path=('planConnection', 'edges', 0, 'node', 'legs', 1, 'route'))
+
+    response = get({'from': '50.06,19.93', 'to': '50.07,20.03', 'stops': 'true'})
+
+    assert response.status_code == 503
+    assert len(otp.calls) == 1
+
+
 @pytest.mark.parametrize(
     ('cursor', 'paging'),
     [

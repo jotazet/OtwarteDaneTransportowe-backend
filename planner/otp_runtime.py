@@ -45,12 +45,16 @@ class OtpQueryError(OtpUnavailable):
     """OTP answered, with GraphQL errors (possibly caused by the query's input).
 
     ``data`` is what OTP resolved anyway; the parts that failed are null in it.
+    ``paths`` are the failed fields' response paths (None for an error without one).
     """
 
-    def __init__(self, messages: list[str], data: dict | None = None):
+    def __init__(
+        self, messages: list[str], data: dict | None = None, paths: list[list | None] = ()
+    ):
         super().__init__('; '.join(messages)[:500])
         self.messages = messages
         self.data = data
+        self.paths = list(paths)
 
 
 @dataclass
@@ -165,6 +169,8 @@ def query(
         _query_slots.release()
     if payload.get('errors'):
         raise OtpQueryError(
-            [str(error.get('message', error)) for error in payload['errors']], payload.get('data')
+            [str(error.get('message', error)) for error in payload['errors']],
+            payload.get('data'),
+            [error.get('path') for error in payload['errors']],
         )
     return payload['data']
