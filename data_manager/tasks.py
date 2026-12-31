@@ -527,6 +527,10 @@ GTFS_VALIDATOR_STOP_MARGIN_SECONDS = 30
 # Label of every validator container; its value is the Unix time after which the
 # task that started it has certainly been killed, so the container is an orphan.
 GTFS_VALIDATOR_EXPIRES_LABEL = 'odt.gtfs-validator.expires'
+# Java heap as a share of GTFS_VALIDATOR_MEM_LIMIT. The JVM's own default is a
+# quarter, too small for a feed with 2 million stop times. Outside the heap the
+# validator used up to ~200 MB (measurements: docs/deployment.md, section 8).
+GTFS_VALIDATOR_HEAP_SHARE = 0.75
 
 
 def _remove_expired_validators(client) -> None:
@@ -828,6 +832,12 @@ def validate_gtfs_feed_task(self, entry_id: int):
 
             command = ["-i", f"/input/{filename}", "-o", "/output"]
 
+            # -Xmx rather than -XX:MaxRAMPercentage: Java 17 does not see the
+            # container's limit on hosts whose /proc/cgroups has no memory
+            # controller, and would take the percentage of the host's RAM.
+            heap_bytes = docker.utils.parse_bytes(settings.GTFS_VALIDATOR_MEM_LIMIT)
+            heap_mb = int(heap_bytes * GTFS_VALIDATOR_HEAP_SHARE) // 1024**2
+
             # Bound resource usage so a malicious/zip-bomb feed cannot exhaust the host.
             container = client.containers.run(
                 image=settings.GTFS_VALIDATOR_IMAGE,
@@ -839,6 +849,8 @@ def validate_gtfs_feed_task(self, entry_id: int):
                     GTFS_VALIDATOR_EXPIRES_LABEL: str(int(time.time()) + GTFS_VALIDATION_TIME_LIMIT)
                 },
                 user=f"{settings.GTFS_VALIDATOR_UID}:{settings.GTFS_VALIDATOR_GID}",
+                # Without the exit flag an out-of-memory validator can hang until the timeout.
+                environment={'JAVA_TOOL_OPTIONS': f'-Xmx{heap_mb}m -XX:+ExitOnOutOfMemoryError'},
                 network_disabled=True,
                 mem_limit=settings.GTFS_VALIDATOR_MEM_LIMIT,
                 pids_limit=settings.GTFS_VALIDATOR_PIDS_LIMIT,

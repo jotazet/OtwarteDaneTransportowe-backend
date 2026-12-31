@@ -226,7 +226,7 @@ FEED_AUTH_ENCRYPTION_KEY=<Fernet-key>
 # no host configuration (formerly DOCKER_GID) is needed.
 # Validator image; defaults to a pinned release (see section 8 before bumping):
 # GTFS_VALIDATOR_IMAGE=ghcr.io/mobilitydata/gtfs-validator:8.0.1
-# Resource limits of the validator container:
+# Resource limits of the validator container (the Java heap is 75% of MEM_LIMIT):
 # GTFS_VALIDATOR_MEM_LIMIT=2g
 # GTFS_VALIDATOR_PIDS_LIMIT=512
 # GTFS_VALIDATOR_NANO_CPUS=2000000000   # default 2 vCPU (1e9 = 1 core, 0 = no cap)
@@ -310,7 +310,7 @@ TRUSTED_PROXY_CIDRS=172.16.0.0/12
 | `ALLOW_UNTRUSTED_PROXY_IPS` | Default `False`. Set to `True` only when the app is served directly to clients without a reverse proxy: it disables the startup check for an empty `TRUSTED_PROXY_CIDRS`, and the client IP is then taken from the socket address (`REMOTE_ADDR`). |
 | `UID` / `GID` | User the application containers run as, and the user of the GTFS validator container, so it can write its report into `uploaded_data/`. Default `1000`. |
 | `HOST_PROJECT_PATH` / `HOST_MEDIA_ROOT` | Host paths of the project and of `uploaded_data/`. The validator is started by the host's Docker daemon, so its bind mounts need host paths. Compose passes `${PWD}` and `${PWD}/uploaded_data` when unset; outside compose `HOST_MEDIA_ROOT` defaults to `HOST_PROJECT_PATH/uploaded_data`. |
-| `GTFS_VALIDATOR_MEM_LIMIT`, `GTFS_VALIDATOR_PIDS_LIMIT`, `GTFS_VALIDATOR_NANO_CPUS` | Resource limits of the validator container. Defaults `2g`, `512` and two cores (`2000000000`; `1000000000` = one core, `0` = no cap). Two of the production VPS's six vCPUs leave the rest to OpenTripPlanner, the web and the other workers; a validation then takes longer but still has to fit the 10-minute budget below. Docker refuses a cap above the host's CPU count, so set `1000000000` (or `0`) on a single-CPU machine. |
+| `GTFS_VALIDATOR_MEM_LIMIT`, `GTFS_VALIDATOR_PIDS_LIMIT`, `GTFS_VALIDATOR_NANO_CPUS` | Resource limits of the validator container. Defaults `2g`, `512` and two cores (`2000000000`; `1000000000` = one core, `0` = no cap). Two of the production VPS's six vCPUs leave the rest to OpenTripPlanner, the web and the other workers; a validation then takes longer but still has to fit the 10-minute budget below. Docker refuses a cap above the host's CPU count, so set `1000000000` (or `0`) on a single-CPU machine. The Java heap is 75% of the memory limit, so that limit must not be `0` ([section 8](#8-docker-api-for-the-validator-docker-socket-proxy)). |
 | `WEB_MEM_LIMIT`, `CELERY_DEFAULT_MEM_LIMIT`, `CELERY_REALTIME_MEM_LIMIT`, `CELERY_FEEDS_MEM_LIMIT`, `CELERY_PLANNER_MEM_LIMIT`, `POSTGRES_MEM_LIMIT` | `mem_limit` of `web`, `celery_worker`, `celery_realtime_worker`, `celery_validator_worker`, `celery_planner_worker` and `postgres`. Default `1g` each, `6g` for the planner worker (it crops the OSM extract); raise the web and worker ones together with `GUNICORN_WORKERS` and the Celery concurrencies, the planner one with a larger OSM extract. See [section 1](#memory-limits-and-logs). |
 | `CELERY_BROKER_URL` | Redis database of the Celery broker. `docker-compose.yml` sets it (database `0`), which overrides `.env`; the default `redis://localhost:6379/0` is for running outside Docker. Celery has no result backend: nothing reads task results (`CELERY_TASK_IGNORE_RESULT`). |
 | `POSTGRES_CONN_MAX_AGE` | Seconds a web (gunicorn) thread keeps its database connection open for the next request. Default `60`; `0` opens a new connection for every request. A dead connection is replaced before use (`CONN_HEALTH_CHECKS`). See [section 6](#6-postgresql) for the connection count. |
@@ -420,6 +420,20 @@ kept; `manage.py retry_gtfs_validation` re-runs it). Validator containers are na
 (Unix time of the task's hard time limit). If a worker is killed before it removes its
 container, the next validation removes every labelled container past that time. To find
 leftovers by hand: `docker ps -a --filter label=odt.gtfs-validator.expires`.
+
+The validator's Java heap is 75% of `GTFS_VALIDATOR_MEM_LIMIT` (`-Xmx1536m` for the default
+`2g`), passed in `JAVA_TOOL_OPTIONS`. Left alone, the JVM takes a quarter of the limit
+(~512 MB), which was too small for the largest feeds. Measured 2026-12-31 with validator
+8.0.1, two cores and a 2 GB limit without swap:
+
+| Feed | `stop_times.txt` | Fails with | Works with | Container peak at `-Xmx1536m` | Time |
+| --- | --- | --- | --- | --- | --- |
+| Łódź | 2.0 million rows, 92 MB | 640 MB | 704 MB | 1.3 GB | 17 s |
+| GZM (`gzm-extend-gtfs.zip`) | 2.8 million rows, 141 MB | 896 MB | 1 GB | 1.7 GB | 25 s |
+
+A validator that runs out of heap exits with code 3 and the entry gets
+`gtfs_validation.validator_failed`, with `java.lang.OutOfMemoryError` in the worker's log.
+Then raise `GTFS_VALIDATOR_MEM_LIMIT`; the heap follows it.
 
 > ⚠️ **Security (honestly):** the proxy cuts off exec/volumes/networks/secrets,
 > but the `containers create` API still accepts bind mounts and the `privileged` flag,
