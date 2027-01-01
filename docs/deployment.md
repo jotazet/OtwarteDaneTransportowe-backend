@@ -226,7 +226,7 @@ FEED_AUTH_ENCRYPTION_KEY=<Fernet-key>
 # no host configuration (formerly DOCKER_GID) is needed.
 # Validator image; defaults to a pinned release (see section 8 before bumping):
 # GTFS_VALIDATOR_IMAGE=ghcr.io/mobilitydata/gtfs-validator:8.0.1
-# Resource limits of the validator container (the Java heap is 75% of MEM_LIMIT):
+# Resource limits of the validator container:
 # GTFS_VALIDATOR_MEM_LIMIT=2g
 # GTFS_VALIDATOR_PIDS_LIMIT=512
 # GTFS_VALIDATOR_NANO_CPUS=2000000000   # default 2 vCPU (1e9 = 1 core, 0 = no cap)
