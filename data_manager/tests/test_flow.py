@@ -253,6 +253,8 @@ def test_validation_container_uses_configured_image_user_and_limits(normal_user,
     assert runs[0]['image'] == 'registry.example.org/gtfs-validator:9.9.9'
     assert runs[0]['user'] == '1234:5678'
     assert runs[0]['mem_limit'] == '1g'
+    # The heap follows the limit: three quarters of it.
+    assert runs[0]['environment'] == {'JAVA_TOOL_OPTIONS': '-Xmx768m -XX:+ExitOnOutOfMemoryError'}
     assert runs[0]['pids_limit'] == 64
     assert runs[0]['nano_cpus'] == 500_000_000
 
